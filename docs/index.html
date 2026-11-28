@@ -178,8 +178,8 @@ const SORTS = {
 };
 const DEFAULTS = {
   tab: "minijob",
-  minijob: { view:"recommended", sort:"nearest", kinds:[], maxKm:30, hideRequired:true, onlyEnglish:false, hideLicense:true, hideNight:true, hideQualified:true },
-  career:  { view:"recommended", sort:"relevance", cats:[], modes:[], regions:[], hideRequired:true, includeUnclear:false, showBerlinOnsite:false },
+  minijob: { view:"recommended", sort:"nearest", maxAge:14, kinds:[], maxKm:30, hideRequired:true, onlyEnglish:false, hideLicense:true, hideNight:true, hideQualified:true },
+  career:  { view:"recommended", sort:"relevance", maxAge:30, cats:[], modes:[], regions:[], hideRequired:true, includeUnclear:false, showBerlinOnsite:false },
 };
 
 /* ---------- state (persisted per browser) ---------- */
@@ -212,8 +212,10 @@ const ICON = {
 
 /* ---------- filtering ---------- */
 // Returns why a job is filtered out (string) or null if it passes the filter panel.
+const ageDays = j => j.posted ? Math.floor((Date.now() - new Date(j.posted)) / DAY) : 0;
 function blocked(j, t) {
   const f = S[t];
+  if (f.maxAge && ageDays(j) > f.maxAge) return `older than ${f.maxAge} days`;
   if (t === "minijob") {
     if (j.distance_km != null && j.distance_km > f.maxKm) return "distance";
     if (f.kinds.length && !f.kinds.includes(j.kind)) return "type";
@@ -315,6 +317,8 @@ function renderPanel() {
     h += `<div><h3>Language</h3>${tog("hideRequired","Hide German-required",t)}${tog("includeUnclear","Include ads that don't state it",t)}</div>`;
     h += `<div><h3>Berlin</h3>${tog("showBerlinOnsite","Show Berlin hybrid / on-site",t)}</div>`;
   }
+  h += `<div><h3>Posted within</h3><div class="chips">${[3, 7, 14, 30].map(d =>
+        `<button class="chip" data-age="${d}" aria-pressed="${f.maxAge === d}">${d} days</button>`).join("")}</div></div>`;
   h += `<div class="panel-foot"><span>Filters apply to “${t === "minijob" ? "Easy jobs" : "Best matches"}” and “All”.</span><button class="link" id="reset">Reset filters</button></div>`;
   $("panel").innerHTML = h;
 
@@ -323,6 +327,9 @@ function renderPanel() {
   p.querySelectorAll("[data-chip]").forEach(el => el.onclick = () => {
     const arr = f[el.dataset.chip], v = el.dataset.v, i = arr.indexOf(v);
     i >= 0 ? arr.splice(i, 1) : arr.push(v); el.setAttribute("aria-pressed", i < 0); changed();
+  });
+  p.querySelectorAll("[data-age]").forEach(el => el.onclick = () => {
+    f.maxAge = +el.dataset.age; p.querySelectorAll("[data-age]").forEach(b => b.setAttribute("aria-pressed", b === el)); changed();
   });
   if ($("maxKm")) $("maxKm").oninput = e => { f.maxKm = +e.target.value; $("kmv").textContent = f.maxKm + " km"; changed(); };
   $("reset").onclick = () => { const v = f.view, s = f.sort; S[t] = { ...structuredClone(DEFAULTS[t]), view:v, sort:s }; persist(); renderPanel(); render(); };

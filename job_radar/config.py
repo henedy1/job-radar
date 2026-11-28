@@ -74,6 +74,6 @@ REQUEST_DELAY = 0.4
 # Dashboard / alert defaults (user can change these in the dashboard UI too)
 DEFAULT_FILTERS = {
     "minijob": {"hide_german_required": True, "hide_needs_license": True, "hide_night": True,
-                "hide_needs_qualification": True, "only_easy_kinds": False},
-    "career": {"hide_german_required": True, "hide_berlin_onsite": True},
+                "hide_needs_qualification": True, "only_easy_kinds": False, "max_age_days": 14},
+    "career": {"hide_german_required": True, "hide_berlin_onsite": True, "max_age_days": 30},
 }

@@ -1,4 +1,5 @@
 """Daily e-mail with only the new listings. Uses SMTP (Gmail app password by default)."""
+import datetime as dt
 import html
 import logging
 import os
@@ -14,9 +15,18 @@ MAX_PER_SECTION = 40
 GERMAN_LABEL = {"english": "English ad", "basic_ok": "German optional", "unclear": "German ad, not stated", "required": "German required"}
 
 
+def _too_old(j, days):
+    try:
+        return (dt.date.today() - dt.date.fromisoformat(j.get("posted") or "")).days > days
+    except ValueError:
+        return False
+
+
 def _visible(j):
     """Apply the same default filters as the dashboard."""
     f = config.DEFAULT_FILTERS
+    if _too_old(j, f[j["tab"]].get("max_age_days", 30)):
+        return False
     if j["tab"] == "minijob":
         m = f["minijob"]
         if m["hide_german_required"] and j["german"] == "required":
