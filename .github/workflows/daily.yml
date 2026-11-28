@@ -1,0 +1,73 @@
+name: Daily job radar
+
+on:
+  schedule:
+    # Two triggers so the run lands ~8:00 Berlin time in both winter (UTC+1) and summer (UTC+2).
+    # The "time gate" step below lets only the one that falls at 7:xx Berlin through.
+    - cron: "40 5 * * *"
+    - cron: "40 6 * * *"
+  workflow_dispatch:
+    inputs:
+      send_email:
+        description: "Send the email for this manual run"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: job-radar
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Time gate (scheduled runs only)
+        id: gate
+        run: |
+          if [ "${{ github.event_name }}" = "schedule" ] && [ "$(TZ=Europe/Berlin date +%H)" != "07" ]; then
+            echo "go=false" >> "$GITHUB_OUTPUT"; echo "Not the 8am slot in Berlin, skipping."
+          else
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.go == 'true'
+
+      - uses: actions/setup-python@v5
+        if: steps.gate.outputs.go == 'true'
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        if: steps.gate.outputs.go == 'true'
+        run: pip install -r requirements.txt
+
+      - name: Fetch, classify, email
+        if: steps.gate.outputs.go == 'true'
+        env:
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          ALERT_TO: ${{ secrets.ALERT_TO }}
+          ADZUNA_APP_ID: ${{ secrets.ADZUNA_APP_ID }}
+          ADZUNA_APP_KEY: ${{ secrets.ADZUNA_APP_KEY }}
+          DASHBOARD_URL: ${{ vars.DASHBOARD_URL }}
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.send_email }}" != "true" ]; then
+            python run.py --no-email
+          else
+            python run.py
+          fi
+
+      - name: Commit updated data
+        if: always() && steps.gate.outputs.go == 'true'
+        run: |
+          git config user.name "job-radar-bot"
+          git config user.email "job-radar-bot@users.noreply.github.com"
+          git add docs/jobs.json data/
+          git diff --cached --quiet || git commit -m "Update listings $(TZ=Europe/Berlin date +%F)"
+          git push

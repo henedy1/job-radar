@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Job Radar</title>
+<style>
+  :root {
+    --bg:#f6f7f9; --card:#fff; --ink:#14171c; --muted:#5d6470; --line:#e3e6eb;
+    --accent:#2457d6; --accent-soft:#e8eefc;
+    --ok:#1d7a46; --ok-soft:#e3f4ea; --warn:#8a5a00; --warn-soft:#fdf1d8; --bad:#a3262c; --bad-soft:#fbe5e6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#111317; --card:#1a1d23; --ink:#e8eaee; --muted:#9aa1ad; --line:#2a2e36;
+      --accent:#7aa2ff; --accent-soft:#1f2a44; --ok:#6fd39b; --ok-soft:#173225; --warn:#f0c062; --warn-soft:#3a2e12; --bad:#ff8a8f; --bad-soft:#3d1b1d; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; background:var(--bg); color:var(--ink); }
+  header { padding:22px 20px 0; max-width:1080px; margin:0 auto; }
+  h1 { font-size:22px; margin:0 0 2px; letter-spacing:-.01em; }
+  .sub { color:var(--muted); font-size:13px; }
+  nav { display:flex; gap:6px; margin:18px 0 0; border-bottom:1px solid var(--line); }
+  nav button { border:0; background:none; padding:10px 14px; font:inherit; font-weight:600; color:var(--muted); cursor:pointer; border-bottom:2px solid transparent; margin-bottom:-1px; }
+  nav button.active { color:var(--ink); border-color:var(--accent); }
+  nav .count { font-weight:500; color:var(--muted); margin-left:4px; }
+  main { max-width:1080px; margin:0 auto; padding:16px 20px 60px; display:grid; grid-template-columns:250px 1fr; gap:22px; }
+  @media (max-width:760px) { main { grid-template-columns:1fr; } }
+  aside { position:sticky; top:12px; align-self:start; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; }
+  @media (max-width:760px) { aside { position:static; } }
+  aside h4 { margin:14px 0 6px; font-size:12px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); }
+  aside h4:first-child { margin-top:0; }
+  label.chk { display:flex; gap:8px; align-items:flex-start; margin:5px 0; cursor:pointer; font-size:14px; }
+  label.chk input { margin-top:3px; }
+  label.chk small { color:var(--muted); }
+  input[type=search] { width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--ink); font:inherit; }
+  select, input[type=range] { width:100%; }
+  select { padding:6px; border-radius:8px; border:1px solid var(--line); background:var(--bg); color:var(--ink); font:inherit; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; }
+  .chip { border:1px solid var(--line); background:var(--bg); color:var(--ink); border-radius:999px; padding:4px 10px; font-size:13px; cursor:pointer; }
+  .chip.on { background:var(--accent-soft); border-color:var(--accent); color:var(--accent); }
+  .summary { color:var(--muted); font-size:13px; margin:0 0 10px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px 16px; margin-bottom:10px; }
+  .card a.title { color:var(--ink); font-weight:650; text-decoration:none; font-size:16px; }
+  .card a.title:hover { color:var(--accent); text-decoration:underline; }
+  .meta { color:var(--muted); font-size:13px; margin-top:3px; }
+  .snip { color:var(--muted); font-size:13px; margin-top:6px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .tags { display:flex; flex-wrap:wrap; gap:5px; margin-top:8px; }
+  .tag { font-size:12px; padding:2px 8px; border-radius:6px; background:var(--bg); border:1px solid var(--line); color:var(--muted); }
+  .tag.new { background:var(--accent); color:#fff; border-color:var(--accent); font-weight:600; }
+  .tag.ok { background:var(--ok-soft); color:var(--ok); border-color:transparent; }
+  .tag.warn { background:var(--warn-soft); color:var(--warn); border-color:transparent; }
+  .tag.bad { background:var(--bad-soft); color:var(--bad); border-color:transparent; }
+  .empty { text-align:center; color:var(--muted); padding:40px 10px; }
+  .hiddeninfo { font-size:12px; color:var(--muted); margin-top:12px; border-top:1px solid var(--line); padding-top:10px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Job Radar</h1>
+  <div class="sub" id="updated">Loading…</div>
+  <nav>
+    <button data-tab="career" class="active">ASO &amp; marketing<span class="count" id="c-career"></span></button>
+    <button data-tab="minijob">Minijobs<span class="count" id="c-minijob"></span></button>
+  </nav>
+</header>
+<main>
+  <aside id="filters"></aside>
+  <section>
+    <p class="summary" id="summary"></p>
+    <div id="list"></div>
+  </section>
+</main>
+
+<script>
+const GERMAN = {
+  english:  ["English ad", "ok"],
+  basic_ok: ["German optional", "ok"],
+  unclear:  ["German ad, not stated", "warn"],
+  required: ["German required", "bad"],
+};
+const MODE = { remote: "Remote", hybrid: "Hybrid", onsite: "On-site" };
+const REGION = { nrw: "NRW", berlin: "Berlin", germany: "Germany", eu: "EU / Worldwide" };
+
+const DEFAULTS = {
+  tab: "career",
+  career: { q: "", newOnly: false, hideRequired: true, includeUnclear: false, showBerlinOnsite: false,
+            cats: [], modes: [], regions: [], sort: "priority" },
+  minijob: { q: "", newOnly: false, hideRequired: true, onlyEnglish: false, hideLicense: true, hideNight: true,
+             maxKm: 30, sort: "distance" },
+};
+let S;
+try { S = Object.assign(structuredClone(DEFAULTS), JSON.parse(localStorage.getItem("jobradar") || "{}")); } catch { S = structuredClone(DEFAULTS); }
+const save = () => { try { localStorage.setItem("jobradar", JSON.stringify(S)); } catch {} };
+
+let DATA = { jobs: [] }, CATS = [];
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const isNew = (j) => (Date.now() - new Date(j.first_seen).getTime()) < 3 * 864e5;
+const CAT_ORDER = ["ASO", "App marketing", "Mobile growth / UA", "CRO / experimentation", "Performance marketing"];
+
+function chk(key, label, hint, tab) {
+  const v = S[tab][key];
+  return `<label class="chk"><input type="checkbox" data-k="${key}" ${v ? "checked" : ""}><span>${label}${hint ? `<br><small>${hint}</small>` : ""}</span></label>`;
+}
+function chips(key, options, tab) {
+  return `<div class="chips">` + options.map(([val, lab]) =>
+    `<button class="chip ${S[tab][key].includes(val) ? "on" : ""}" data-chip="${key}" data-v="${esc(val)}">${esc(lab)}</button>`).join("") + `</div>`;
+}
+
+function renderFilters() {
+  const t = S.tab, f = S[t];
+  let h = `<h4>Search</h4><input type="search" id="q" placeholder="Title, company, city…" value="${esc(f.q)}">`;
+  h += `<h4>Show</h4>` + chk("newOnly", "New in the last 3 days", "", t);
+  if (t === "career") {
+    h += `<h4>Role type</h4>` + chips("cats", CATS.map(c => [c, c]), t);
+    h += `<h4>Work mode</h4>` + chips("modes", Object.entries(MODE), t);
+    h += `<h4>Region</h4>` + chips("regions", Object.entries(REGION), t);
+    h += `<h4>Language</h4>` + chk("hideRequired", "Hide German-required", "", t)
+       + chk("includeUnclear", "Include German ads that don't state a requirement", "Usually means German is expected", t);
+    h += `<h4>Berlin</h4>` + chk("showBerlinOnsite", "Show Berlin hybrid / on-site", "Off: only Berlin roles you can do remotely", t);
+    h += `<h4>Sort</h4><select id="sort"><option value="priority">ASO first, then newest</option><option value="newest">Newest</option></select>`;
+  } else {
+    h += `<h4>Distance from Gelsenkirchen</h4><input type="range" id="maxKm" min="5" max="30" step="5" value="${f.maxKm}"><div class="sub">Up to <b id="kmv">${f.maxKm}</b> km</div>`;
+    h += `<h4>Language</h4>` + chk("hideRequired", "Hide German-required", "", t)
+       + chk("onlyEnglish", "Only English / German-optional ads", "Very few minijobs are posted in English", t);
+    h += `<h4>Practical filters</h4>` + chk("hideLicense", "Hide jobs needing a driving licence", "Turn off once you have your licence", t)
+       + chk("hideNight", "Hide night shifts", "", t);
+    h += `<h4>Sort</h4><select id="sort"><option value="distance">Nearest</option><option value="newest">Newest</option></select>`;
+  }
+  h += `<div class="hiddeninfo" id="hiddeninfo"></div>`;
+  $("filters").innerHTML = h;
+  $("sort").value = f.sort;
+
+  $("q").oninput = e => { f.q = e.target.value; save(); renderList(); };
+  $("sort").onchange = e => { f.sort = e.target.value; save(); renderList(); };
+  if ($("maxKm")) $("maxKm").oninput = e => { f.maxKm = +e.target.value; $("kmv").textContent = f.maxKm; save(); renderList(); };
+  $("filters").querySelectorAll("input[type=checkbox]").forEach(el => el.onchange = () => { f[el.dataset.k] = el.checked; save(); renderList(); });
+  $("filters").querySelectorAll("[data-chip]").forEach(el => el.onclick = () => {
+    const arr = f[el.dataset.chip], v = el.dataset.v, i = arr.indexOf(v);
+    i >= 0 ? arr.splice(i, 1) : arr.push(v);
+    el.classList.toggle("on"); save(); renderList();
+  });
+}
+
+function filterJobs(tab) {
+  const f = S[tab], q = f.q.trim().toLowerCase();
+  const hidden = { german: 0, license: 0, night: 0, berlin: 0 };
+  const out = DATA.jobs.filter(j => {
+    if (j.tab !== tab) return false;
+    if (q && !`${j.title} ${j.company} ${j.location}`.toLowerCase().includes(q)) return false;
+    if (f.newOnly && !isNew(j)) return false;
+    if (tab === "career") {
+      if (f.cats.length && !f.cats.includes(j.category)) return false;
+      if (f.modes.length && !f.modes.includes(j.work_mode)) return false;
+      if (f.regions.length && !f.regions.includes(j.region)) return false;
+      if (f.hideRequired && j.german === "required") { hidden.german++; return false; }
+      if (!f.includeUnclear && j.german === "unclear") { hidden.german++; return false; }
+      if (!f.showBerlinOnsite && j.berlin_onsite) { hidden.berlin++; return false; }
+    } else {
+      if (j.distance_km != null && j.distance_km > f.maxKm) return false;
+      if (f.hideRequired && j.german === "required") { hidden.german++; return false; }
+      if (f.onlyEnglish && !["english", "basic_ok"].includes(j.german)) { hidden.german++; return false; }
+      if (f.hideLicense && j.needs_license) { hidden.license++; return false; }
+      if (f.hideNight && j.night) { hidden.night++; return false; }
+    }
+    return true;
+  });
+  const by = f.sort;
+  out.sort((a, b) => {
+    if (by === "distance") return (a.distance_km ?? 999) - (b.distance_km ?? 999);
+    if (by === "priority") {
+      const d = CAT_ORDER.indexOf(a.category) - CAT_ORDER.indexOf(b.category);
+      if (d) return d;
+    }
+    return (b.posted || "").localeCompare(a.posted || "");
+  });
+  return { out, hidden };
+}
+
+function card(j) {
+  const tags = [];
+  if (isNew(j)) tags.push(`<span class="tag new">New</span>`);
+  const [gl, gc] = GERMAN[j.german] || ["?", ""];
+  tags.push(`<span class="tag ${gc}">${gl}</span>`);
+  if (j.tab === "career") {
+    tags.push(`<span class="tag">${esc(j.category)}</span>`);
+    tags.push(`<span class="tag ${j.work_mode === "remote" ? "ok" : ""}">${MODE[j.work_mode] || ""}</span>`);
+  } else {
+    if (j.needs_license) tags.push(`<span class="tag warn">Driving licence</span>`);
+    if (j.night) tags.push(`<span class="tag warn">Night shift</span>`);
+  }
+  tags.push(`<span class="tag">${esc(j.source)}</span>`);
+  const meta = [j.company, j.location, j.tab === "minijob" && j.distance_km != null ? `${Math.round(j.distance_km)} km` : "", j.posted ? `posted ${j.posted}` : ""]
+    .filter(Boolean).map(esc).join(" · ");
+  return `<div class="card"><a class="title" href="${esc(j.url)}" target="_blank" rel="noopener">${esc(j.title)}</a>
+    <div class="meta">${meta}</div>${j.snippet ? `<div class="snip">${esc(j.snippet)}</div>` : ""}
+    <div class="tags">${tags.join("")}</div></div>`;
+}
+
+function renderList() {
+  const { out, hidden } = filterJobs(S.tab);
+  $("summary").textContent = `${out.length} listing${out.length === 1 ? "" : "s"}`;
+  $("list").innerHTML = out.length ? out.map(card).join("") : `<div class="empty">No listings match these filters.</div>`;
+  const parts = [];
+  if (hidden.german) parts.push(`${hidden.german} hidden by language`);
+  if (hidden.license) parts.push(`${hidden.license} need a driving licence`);
+  if (hidden.night) parts.push(`${hidden.night} night shift`);
+  if (hidden.berlin) parts.push(`${hidden.berlin} Berlin on-site/hybrid`);
+  $("hiddeninfo").textContent = parts.length ? "Hidden: " + parts.join(", ") : "";
+  for (const t of ["career", "minijob"]) $("c-" + t).textContent = `(${filterJobs(t).out.length})`;
+}
+
+function switchTab(t) {
+  S.tab = t; save();
+  document.querySelectorAll("nav button").forEach(b => b.classList.toggle("active", b.dataset.tab === t));
+  renderFilters(); renderList();
+}
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => switchTab(b.dataset.tab));
+
+fetch("jobs.json", { cache: "no-store" }).then(r => r.json()).then(d => {
+  DATA = d;
+  CATS = CAT_ORDER.filter(c => d.jobs.some(j => j.category === c));
+  const when = new Date(d.generated_at);
+  $("updated").textContent = `Updated ${when.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })} · ${d.jobs.length} listings tracked`;
+  switchTab(S.tab);
+}).catch(() => { $("updated").textContent = "No data yet. The first daily run hasn't finished."; });
+</script>
+</body>
+</html>
