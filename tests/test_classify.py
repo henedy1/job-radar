@@ -63,6 +63,25 @@ def test_career_rules():
     assert "r1" not in by and by["r2"]["region"] == "eu"
 
 
+def test_easy_kinds_and_qualification():
+    kept = c.classify([
+        job(title="Rider (m/w/d) Minijob", tab="minijob", description="Liefere Lebensmittel mit unserem E-Bike. Kein Führerschein erforderlich."),
+        job(title="Lagerhelfer / Kommissionierer (m/w/d) auf Minijob-Basis", tab="minijob"),
+        job(title="Pflegefachkraft (m/w/d) Minijob", tab="minijob", description="Abgeschlossene Ausbildung als Pflegefachkraft."),
+        job(title="Steuerfachangestellte Minijob", tab="minijob"),
+        job(title="Regalauffüller (m/w/d)", tab="minijob", description="Ersthelfer im Team wäre schön."),
+        job(title="Bürokraft Minijob", tab="minijob"),
+    ])
+    by = {j["title"]: j for j in kept}
+    rider = by["Rider (m/w/d) Minijob"]
+    assert rider["kind"] == "Bike delivery" and rider["needs_license"] is False and rider["needs_qualification"] is False
+    assert by["Lagerhelfer / Kommissionierer (m/w/d) auf Minijob-Basis"]["kind"] == "Warehouse & picking"
+    assert by["Pflegefachkraft (m/w/d) Minijob"]["needs_qualification"] is True
+    assert by["Steuerfachangestellte Minijob"]["needs_qualification"] is True
+    assert by["Regalauffüller (m/w/d)"]["kind"] == "Shelf stocking & retail" and by["Regalauffüller (m/w/d)"]["needs_qualification"] is False
+    assert by["Bürokraft Minijob"]["kind"] is None
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

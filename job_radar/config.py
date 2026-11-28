@@ -55,6 +55,13 @@ NRW_CITIES = [
     "nordrhein-westfalen", "nrw",
 ]
 
+# Extra Minijob searches so easy-start jobs aren't lost among the hundreds of other minijobs
+MINIJOB_EXTRA_QUERIES = [
+    "Fahrradkurier", "Rider", "Lieferant Fahrrad", "Lagerhelfer", "Lagermitarbeiter", "Kommissionierer",
+    "Picker", "Verpacker", "Regalauffüller", "Warenverräumer", "Zeitungszusteller", "Prospektverteiler",
+    "Reinigungskraft", "Küchenhilfe", "Promoter", "Aushilfe",
+]
+
 # Remotive (remote-only board): categories to pull
 REMOTIVE_CATEGORIES = ["marketing"]
 
@@ -66,6 +73,7 @@ REQUEST_DELAY = 0.4
 
 # Dashboard / alert defaults (user can change these in the dashboard UI too)
 DEFAULT_FILTERS = {
-    "minijob": {"hide_german_required": True, "hide_needs_license": True, "hide_night": True},
+    "minijob": {"hide_german_required": True, "hide_needs_license": True, "hide_night": True,
+                "hide_needs_qualification": True, "only_easy_kinds": False},
     "career": {"hide_german_required": True, "hide_berlin_onsite": True},
 }

@@ -86,16 +86,23 @@ const DEFAULTS = {
   career: { q: "", newOnly: false, hideRequired: true, includeUnclear: false, showBerlinOnsite: false,
             cats: [], modes: [], regions: [], sort: "priority" },
   minijob: { q: "", newOnly: false, hideRequired: true, onlyEnglish: false, hideLicense: true, hideNight: true,
-             maxKm: 30, sort: "distance" },
+             hideQualified: true, onlyEasy: false, kinds: [], maxKm: 30, sort: "easy" },
 };
 let S;
-try { S = Object.assign(structuredClone(DEFAULTS), JSON.parse(localStorage.getItem("jobradar") || "{}")); } catch { S = structuredClone(DEFAULTS); }
+S = structuredClone(DEFAULTS);
+try {
+  const saved = JSON.parse(localStorage.getItem("jobradar") || "{}");
+  if (saved.tab) S.tab = saved.tab;
+  for (const t of ["career", "minijob"]) Object.assign(S[t], saved[t] || {});  // keeps new defaults when settings are added
+} catch {}
 const save = () => { try { localStorage.setItem("jobradar", JSON.stringify(S)); } catch {} };
 
 let DATA = { jobs: [] }, CATS = [];
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const isNew = (j) => (Date.now() - new Date(j.first_seen).getTime()) < 3 * 864e5;
+const KIND_ORDER = ["Bike delivery", "Warehouse & picking", "Shelf stocking & retail", "Leaflets & newspapers", "Cleaning", "Kitchen & service help", "Events & promotion"];
+let KINDS = [];
 const CAT_ORDER = ["ASO", "App marketing", "Mobile growth / UA", "CRO / experimentation", "Performance marketing"];
 
 function chk(key, label, hint, tab) {
@@ -120,12 +127,15 @@ function renderFilters() {
     h += `<h4>Berlin</h4>` + chk("showBerlinOnsite", "Show Berlin hybrid / on-site", "Off: only Berlin roles you can do remotely", t);
     h += `<h4>Sort</h4><select id="sort"><option value="priority">ASO first, then newest</option><option value="newest">Newest</option></select>`;
   } else {
+    h += `<h4>Job type</h4>` + chips("kinds", KINDS.map(k => [k, k]), t)
+       + chk("onlyEasy", "Only easy-start job types", "Bike delivery, warehouse, shelf stocking, leaflets, cleaning, kitchen, promotion", t)
+       + chk("hideQualified", "Hide jobs needing a qualification", "Training, certificates or years of experience", t);
     h += `<h4>Distance from Gelsenkirchen</h4><input type="range" id="maxKm" min="5" max="30" step="5" value="${f.maxKm}"><div class="sub">Up to <b id="kmv">${f.maxKm}</b> km</div>`;
     h += `<h4>Language</h4>` + chk("hideRequired", "Hide German-required", "", t)
        + chk("onlyEnglish", "Only English / German-optional ads", "Very few minijobs are posted in English", t);
     h += `<h4>Practical filters</h4>` + chk("hideLicense", "Hide jobs needing a driving licence", "Turn off once you have your licence", t)
        + chk("hideNight", "Hide night shifts", "", t);
-    h += `<h4>Sort</h4><select id="sort"><option value="distance">Nearest</option><option value="newest">Newest</option></select>`;
+    h += `<h4>Sort</h4><select id="sort"><option value="easy">Easy jobs first, then nearest</option><option value="distance">Nearest</option><option value="newest">Newest</option></select>`;
   }
   h += `<div class="hiddeninfo" id="hiddeninfo"></div>`;
   $("filters").innerHTML = h;
@@ -144,7 +154,7 @@ function renderFilters() {
 
 function filterJobs(tab) {
   const f = S[tab], q = f.q.trim().toLowerCase();
-  const hidden = { german: 0, license: 0, night: 0, berlin: 0 };
+  const hidden = { german: 0, license: 0, night: 0, berlin: 0, qualified: 0 };
   const out = DATA.jobs.filter(j => {
     if (j.tab !== tab) return false;
     if (q && !`${j.title} ${j.company} ${j.location}`.toLowerCase().includes(q)) return false;
@@ -158,6 +168,9 @@ function filterJobs(tab) {
       if (!f.showBerlinOnsite && j.berlin_onsite) { hidden.berlin++; return false; }
     } else {
       if (j.distance_km != null && j.distance_km > f.maxKm) return false;
+      if (f.kinds.length && !f.kinds.includes(j.kind)) return false;
+      if (f.onlyEasy && !j.kind) return false;
+      if (f.hideQualified && j.needs_qualification) { hidden.qualified++; return false; }
       if (f.hideRequired && j.german === "required") { hidden.german++; return false; }
       if (f.onlyEnglish && !["english", "basic_ok"].includes(j.german)) { hidden.german++; return false; }
       if (f.hideLicense && j.needs_license) { hidden.license++; return false; }
@@ -167,7 +180,8 @@ function filterJobs(tab) {
   });
   const by = f.sort;
   out.sort((a, b) => {
-    if (by === "distance") return (a.distance_km ?? 999) - (b.distance_km ?? 999);
+    if (by === "easy" && !!a.kind !== !!b.kind) return a.kind ? -1 : 1;
+    if (by === "distance" || by === "easy") return (a.distance_km ?? 999) - (b.distance_km ?? 999);
     if (by === "priority") {
       const d = CAT_ORDER.indexOf(a.category) - CAT_ORDER.indexOf(b.category);
       if (d) return d;
@@ -186,6 +200,8 @@ function card(j) {
     tags.push(`<span class="tag">${esc(j.category)}</span>`);
     tags.push(`<span class="tag ${j.work_mode === "remote" ? "ok" : ""}">${MODE[j.work_mode] || ""}</span>`);
   } else {
+    if (j.kind) tags.push(`<span class="tag ok">${esc(j.kind)}</span>`);
+    if (j.needs_qualification) tags.push(`<span class="tag warn">Qualification</span>`);
     if (j.needs_license) tags.push(`<span class="tag warn">Driving licence</span>`);
     if (j.night) tags.push(`<span class="tag warn">Night shift</span>`);
   }
@@ -205,6 +221,7 @@ function renderList() {
   if (hidden.german) parts.push(`${hidden.german} hidden by language`);
   if (hidden.license) parts.push(`${hidden.license} need a driving licence`);
   if (hidden.night) parts.push(`${hidden.night} night shift`);
+  if (hidden.qualified) parts.push(`${hidden.qualified} need a qualification`);
   if (hidden.berlin) parts.push(`${hidden.berlin} Berlin on-site/hybrid`);
   $("hiddeninfo").textContent = parts.length ? "Hidden: " + parts.join(", ") : "";
   for (const t of ["career", "minijob"]) $("c-" + t).textContent = `(${filterJobs(t).out.length})`;
@@ -220,6 +237,7 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => switchTab
 fetch("jobs.json", { cache: "no-store" }).then(r => r.json()).then(d => {
   DATA = d;
   CATS = CAT_ORDER.filter(c => d.jobs.some(j => j.category === c));
+  KINDS = KIND_ORDER.filter(k => d.jobs.some(j => j.kind === k));
   const when = new Date(d.generated_at);
   $("updated").textContent = `Updated ${when.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })} · ${d.jobs.length} listings tracked`;
   switchTab(S.tab);

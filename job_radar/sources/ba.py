@@ -158,7 +158,12 @@ def fetch_minijobs():
         j = normalize(raw, "minijob", {"arbeitszeit": "mj"})
         if j:
             out.append(j)
-    log.info("BA minijobs: %d", len(out))
+    for q in config.MINIJOB_EXTRA_QUERIES:
+        for raw in search(was=q, wo=config.HOME["name"], umkreis=config.MINIJOB_RADIUS_KM, arbeitszeit="mj", max_pages=2):
+            j = normalize(raw, "minijob", {"arbeitszeit": "mj", "was": q})
+            if j:
+                out.append(j)
+    log.info("BA minijobs (raw, pre-dedupe): %d", len(out))
     return out
 
 

@@ -67,6 +67,54 @@ _NIGHT = re.compile(
     r"|(ab|von)\s*(21|22|23|0?0)[:.]?\d{0,2}\s*uhr|bis\s*0?[1-5]([:.]\d{2})?\s*uhr|\b(22|23)[:.]00\s*[-–]\s*0?[0-6][:.]00",
     I,
 )
+# Phrases that say a licence is NOT needed (common in bike-courier ads)
+_NO_LICENSE = re.compile(
+    r"(kein(en)?|ohne)\s+(pkw-?)?führerschein|führerschein\W{0,20}(nicht|kein)\s+(erforderlich|notwendig|nötig|benötigt|vorausgesetzt)"
+    r"|no\s+driver'?s?\s+licen[cs]e|(driver'?s?|driving)\s+licen[cs]e\W{0,20}(not\s+(required|needed|necessary))|without\s+(a\s+)?(driver'?s?|driving)\s+licen",
+    I,
+)
+
+# Easy-start minijob types (no formal qualification). Order matters: first match wins.
+EASY_KINDS = [
+    ("Bike delivery", r"fahrradkurier|radkurier|fahrrad\W{0,3}(kurier|bote|lieferant|fahrer)|\brider\b|bike\s*(courier|delivery)|e-?bike"
+                      r"|lieferando|\bwolt\b|\bflink\b|uber\s*eats|lieferbote|essens?lieferant|kurier\s*\(?(fahrrad|rad)"),
+    ("Warehouse & picking", r"\blager|kommissionier|\bpicker\b|\bpacker\b|verpack|warehouse|versandmitarbeiter|versandhelfer|logistikhelfer"
+                            r"|produktionshelfer|lagerist|wareneingang|warenausgang|sortier"),
+    ("Shelf stocking & retail", r"regal|warenverräum|verräum|auffüller|aushilfe\s+(im\s+)?(markt|supermarkt|einzelhandel|verkauf|filiale)"
+                                r"|kassierer|kassenkraft|verkaufshilfe|verkäufer|inventur|mitarbeiter\s+im\s+markt|\bmarkthelfer"),
+    ("Leaflets & newspapers", r"zusteller|prospekt|zeitung|werbemittel|flyer|briefverteil|austräger|post\s*verteil"),
+    ("Cleaning", r"reinigung|raumpfleg|gebäudereinig|putzhilfe|unterhaltsreinig|cleaner|cleaning|spülkraft|haushaltshilfe"),
+    ("Kitchen & service help", r"küchenhilfe|spülhilfe|kitchen|servicekraft|servicemitarbeiter|kellner|thekenkraft|bedienung|barista|gastronomie\s*aushilfe|aushilfe\s+(gastro|service|küche)"),
+    ("Events & promotion", r"promoter|promotion|event\s*(helfer|personal|aushilfe)|veranstaltungshelfer|messehelfer|hostess|garderobe|einlass"),
+]
+_EASY_RX = [(name, re.compile(rx, I)) for name, rx in EASY_KINDS]
+
+# Signals that a formal qualification / training / licence-type certificate is required
+_QUALIFIED = re.compile(
+    r"abgeschlossene\w*\s+(berufs)?ausbildung|ausbildung\s+(als|zum|zur)\b|erfolgreich\s+abgeschlossen|studium|hochschulabschluss"
+    r"|fachkraft|examiniert|staatlich\s+anerkannt|approbation|meister(in)?\b|qualifikation\s+als|zertifikat|lizenz\b|trainerschein"
+    r"|übungsleiter|pflegefach|pflegehelfer|altenpfleg|krankenpfleg|erzieher|sozialpädagog|heilerziehung|medizinische\w*\s+fachangestellt|\bmfa\b"
+    r"|zahnmedizin|physiotherap|ergotherap|logopäd|apothek|pharmazeut|steuerfach|buchhalt|bilanz|lohnbuchhalt|rechtsanwalt|notar"
+    r"|elektriker|elektroniker|mechatroniker|anlagenmechaniker|tischler|schreiner|maler\s+und|friseur|kosmetiker|koch\b|köchin"
+    r"|sachkundenachweis|34a|bewacher|sicherheitsmitarbeiter|staplerschein|gabelstaplerschein|ersthelfer|rettungs|nachhilfe|lehrkraft|dozent"
+    r"|mehrjährige\s+(berufs)?erfahrung|berufserfahrung\s+(als|in|im)|einschlägige\s+erfahrung|fundierte\s+kenntnisse"
+    r"|degree\s+in|qualified\s+|certified\s+|apprenticeship",
+    I,
+)
+
+
+def easy_kind(title, text):
+    """Category for easy-start jobs. Title is checked first, then the start of the description."""
+    for name, rx in _EASY_RX:
+        if rx.search(title or ""):
+            return name
+    head = (text or "")[:400]
+    for name, rx in _EASY_RX:
+        if rx.search(head):
+            return name
+    return None
+
+
 _MINIJOB = re.compile(r"mini[\s-]?job|minijob|geringfügig|auf\s+(520|538|556|603)\s*(€|euro)|(520|538|556|603)[\s-]*(€|euro)[\s-]*(basis|job)", I)
 
 
@@ -138,8 +186,12 @@ def classify(jobs):
         if j["tab"] == "minijob":
             if j["distance_km"] is not None and j["distance_km"] > config.MINIJOB_RADIUS_KM + 5:
                 continue
-            j["needs_license"] = bool(_LICENSE.search(blob))
+            j["needs_license"] = bool(_LICENSE.search(blob)) and not _NO_LICENSE.search(blob)
             j["night"] = bool(_NIGHT.search(blob))
+            j["kind"] = easy_kind(f"{j['title']} {j.get('profession', '')}", text)
+            # an easy-kind title (e.g. "Lagerhelfer") wins over vague qualification words in the ad
+            j["needs_qualification"] = bool(_QUALIFIED.search(blob)) and not (
+                j["kind"] and not _QUALIFIED.search(j["title"] or ""))
             kept.append(j)
             continue
 

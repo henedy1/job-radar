@@ -38,7 +38,7 @@ def main():
     jobs = classify.dedupe(jobs)
     store.apply_cache(jobs, store.load_desc_cache())
     if not args.no_details:
-        ba.enrich(jobs, limit=600)
+        ba.enrich(jobs, limit=1200)
     kept = classify.classify(jobs)
     log.info("Kept %d of %d jobs (%d minijob, %d career)", len(kept), len(jobs),
              sum(j["tab"] == "minijob" for j in kept), sum(j["tab"] == "career" for j in kept))

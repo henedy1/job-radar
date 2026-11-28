@@ -25,6 +25,10 @@ def _visible(j):
             return False
         if m["hide_night"] and j.get("night"):
             return False
+        if m.get("hide_needs_qualification") and j.get("needs_qualification"):
+            return False
+        if m.get("only_easy_kinds") and not j.get("kind"):
+            return False
         return True
     c = f["career"]
     if c["hide_german_required"] and j["german"] in ("required", "unclear"):
@@ -40,6 +44,8 @@ def _row(j):
         bits.append(f"{j['distance_km']:.0f} km")
     if j["tab"] == "career":
         bits = [j.get("category", ""), j.get("work_mode", "").capitalize()] + bits
+    elif j.get("kind"):
+        bits = [j["kind"]] + bits
     bits.append(GERMAN_LABEL.get(j["german"], ""))
     meta = " · ".join(html.escape(b) for b in bits if b)
     return (f'<li style="margin:0 0 10px"><a href="{html.escape(j["url"])}" style="font-weight:600;color:#0b57d0">'
@@ -67,7 +73,7 @@ def send(new_jobs, is_first_run=False):
 
     career = sorted([j for j in visible if j["tab"] == "career"], key=lambda j: j.get("posted") or "", reverse=True)
     career.sort(key=lambda j: config.CATEGORIES[j["category"]]["priority"])  # stable: ASO first, newest within
-    mini = sorted([j for j in visible if j["tab"] == "minijob"], key=lambda j: (j.get("distance_km") or 99))
+    mini = sorted([j for j in visible if j["tab"] == "minijob"], key=lambda j: (j.get("kind") is None, j.get("distance_km") or 99))
     dash = os.getenv("DASHBOARD_URL", "")
     intro = ("Your job radar is set up. Here's everything it found on the first run." if is_first_run
              else "New listings since yesterday.")
