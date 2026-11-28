@@ -60,10 +60,13 @@ def search(was=None, wo=None, umkreis=None, arbeitszeit=None, max_pages=4, size=
                 log.warning("BA %s failed: %s", url, e)
         if not data:
             return
-        jobs = data.get("stellenangebote") or []
+        jobs = data.get("stellenangebote") or data.get("ergebnisliste") or []
+        if page == 1:
+            log.info("BA %s (was=%s wo=%s az=%s): keys=%s, %d jobs on page 1%s", url.rsplit("/", 2)[-2], was, wo, arbeitszeit,
+                     sorted(data.keys())[:8], len(jobs), f", item keys={sorted(jobs[0].keys())[:15]}" if jobs else "")
         yield from jobs
-        total = int(data.get("maxErgebnisse") or 0)
-        if page * size >= total or not jobs:
+        total = int(data.get("maxErgebnisse") or data.get("anzahlErgebnisse") or data.get("gesamtanzahl") or 0)
+        if not jobs or len(jobs) < size or (total and page * size >= total):
             return
 
 
@@ -86,28 +89,63 @@ def details(refnr):
     return ""
 
 
+def _deep(d, names, depth=0):
+    """Find the first value for any of `names` inside nested dicts/lists."""
+    if depth > 4 or d is None:
+        return None
+    if isinstance(d, dict):
+        for n in names:
+            if d.get(n) not in (None, "", [], {}):
+                return d[n]
+        for v in d.values():
+            r = _deep(v, names, depth + 1)
+            if r is not None:
+                return r
+    elif isinstance(d, list):
+        for v in d[:1]:
+            r = _deep(v, names, depth + 1)
+            if r is not None:
+                return r
+    return None
+
+
+def _num(v):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
 def normalize(raw, tab, query_meta=None):
+    """Handles both the old (stellenangebote/refnr/titel) and new (ergebnisliste/referenznummer/
+    stellenangebotsTitel) response formats."""
     refnr = raw.get("refnr") or raw.get("referenznummer") or raw.get("hashId")
     if not refnr:
         return None
-    ort = raw.get("arbeitsort") or {}
-    if isinstance(raw.get("arbeitsorte"), list) and raw["arbeitsorte"]:
-        ort = raw["arbeitsorte"][0]
-    coords = ort.get("koordinaten") or {}
-    location = ", ".join(x for x in [ort.get("ort"), ort.get("region")] if x)
+    loc = raw.get("arbeitsort") or raw.get("arbeitsorte") or raw.get("stellenlokationen") or {}
+    ort = _deep(loc, ["ort", "stadt", "gemeinde"]) or ""
+    region = _deep(loc, ["region", "bundesland"]) or ""
+    lat = _num(_deep(loc, ["lat", "breite", "latitude", "breitengrad"]))
+    lon = _num(_deep(loc, ["lon", "laenge", "longitude", "laengengrad"]))
+    firma = raw.get("arbeitgeber") or raw.get("firma") or ""
+    if isinstance(firma, dict):
+        firma = firma.get("name") or firma.get("firmenname") or ""
+    title = raw.get("titel") or raw.get("stellenangebotsTitel") or raw.get("beruf") or ""
+    posted = (raw.get("aktuelleVeroeffentlichungsdatum") or raw.get("datumErsteVeroeffentlichung")
+              or raw.get("aenderungsdatum") or raw.get("eintrittsdatum") or "")
     url = raw.get("externeUrl") or f"https://www.arbeitsagentur.de/jobsuche/jobdetail/{refnr}"
     return {
         "id": f"ba:{refnr}",
         "source": "Arbeitsagentur",
         "refnr": refnr,
-        "title": raw.get("titel") or raw.get("beruf") or "",
+        "title": title,
         "profession": raw.get("beruf") or "",
-        "company": raw.get("arbeitgeber") or "",
-        "location": location or ort.get("plz", ""),
-        "lat": coords.get("lat"),
-        "lon": coords.get("lon"),
+        "company": str(firma),
+        "location": ", ".join(x for x in [str(ort), str(region)] if x),
+        "lat": lat,
+        "lon": lon,
         "url": url,
-        "posted": (raw.get("aktuelleVeroeffentlichungsdatum") or raw.get("eintrittsdatum") or "")[:10],
+        "posted": str(posted)[:10],
         "description": "",
         "tab": tab,
         "query": query_meta or {},
